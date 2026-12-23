@@ -28,11 +28,13 @@
     padding:14px;margin-top:8px;font-weight:600}
   .bkbtn small{display:block;color:var(--muted);font-weight:400;margin-top:3px;font-size:13px}
 
-  .stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:12px}
+  .stats{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin-bottom:12px}
   .stat{background:var(--panel);border-radius:var(--r);padding:10px 12px}
   .stat b{display:block;font-size:20px;font-variant-numeric:tabular-nums}
   .stat span{font-size:12px;color:var(--muted)}
   .stat.money b{color:var(--unpaid)}
+  .stat.wait1 b{color:var(--accent)}
+  .stat.work1 b{color:var(--work)}
   .stat.month b{color:var(--paid)}
 
   .search{width:100%;background:var(--panel);border:1px solid var(--line);border-radius:12px;
@@ -148,6 +150,22 @@
   .lbtn small{color:var(--muted);font-weight:400}
   .wide{width:100%;margin-top:10px;background:var(--panel);border:1px dashed var(--line);border-radius:11px;padding:13px;color:var(--muted)}
 
+  /* стан авто: три позначки */
+  .st3{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:10px}
+  .st{display:flex;flex-direction:column;justify-content:center;border-radius:10px;padding:7px 4px;text-align:center;font-size:13px;font-weight:700;line-height:1.25;border:1px solid}
+  .st small{display:block;font-weight:400;font-size:11.5px;color:var(--muted);margin-top:2px}
+  .st.yes{color:var(--done);background:rgba(60,207,122,.12);border-color:rgba(60,207,122,.35)}
+  .st.now{color:var(--work);background:rgba(77,163,255,.12);border-color:rgba(77,163,255,.45)}
+  .st.wait{color:var(--accent);background:rgba(255,176,32,.12);border-color:rgba(255,176,32,.45)}
+  .st.debt{color:var(--unpaid);background:rgba(255,107,91,.12);border-color:rgba(255,107,91,.45)}
+  .st.off{color:var(--muted);background:transparent;border-color:var(--line);font-weight:500}
+  .sec{display:flex;justify-content:space-between;gap:10px;font-size:14px;font-weight:700;margin:8px 2px -2px}
+  .sec span{color:var(--muted);font-weight:500}
+  .btn.act{background:var(--panel2);border-color:#4a5262;color:var(--text)}
+  .btn.edit.wide1{flex:1;font-size:14.5px}
+  button.stat{text-align:left;border:1px solid transparent}
+  button.stat.on{border-color:var(--text)}
+
   /* звіт */
   .repbtn{display:block;width:100%;background:var(--panel);border:1px solid var(--line);border-radius:12px;
     padding:12px;margin-bottom:10px;font-weight:600;font-size:15px}
@@ -214,8 +232,9 @@
   </header>
 
   <div class="stats">
-    <div class="stat"><b id="sWork">0</b><span>в роботі</span></div>
-    <div class="stat money"><b id="sDebt">0 ₴</b><span>не оплачено</span></div>
+    <button type="button" class="stat work1" data-f="work"><b id="sWork">0</b><span>в роботі</span></button>
+    <button type="button" class="stat wait1" data-f="done"><b id="sWait">0</b><span>готові, ще не видані</span></button>
+    <button type="button" class="stat money" data-f="unpaid"><b id="sDebt">0 ₴</b><span id="sDebtT">не оплачено</span></button>
     <div class="stat month"><b id="sMonth">0 ₴</b><span>оплачено за місяць</span></div>
   </div>
 
@@ -716,7 +735,7 @@
       return `<div class="card pick1${on ? " on" : ""}" role="checkbox" aria-checked="${on}" tabindex="0" data-sel="${esc(j.id)}"><div class="ck">✓</div><div>
         <div class="row1"><div class="car">${esc(j.car)}</div>${priceHtml(j)}</div>
         ${w ? `<div class="workd">${esc(w)}</div>` : ""}${sub ? `<div class="client">${sub}</div>` : ""}
-        <div class="times"><span>зроблено ${esc(when(doneTs(j)))}</span><span>${j.paid ? "оплачено" : "не оплачено"}</span></div>
+        ${stateHtml(j)}
       </div></div>`;
     }).join("") : `<div class="empty">${query ? "Нічого не знайдено" : "Ще немає зроблених авто"}</div>`;
   }
@@ -730,7 +749,7 @@
         return `<div class="rep-row"><div class="row1"><div class="car">${esc(j.car)}</div>${priceHtml(j)}</div>
           ${w.length ? `<div class="wtags">${w.map(x => `<span class="wtag">${esc(x)}</span>`).join("")}</div>` : ""}
           ${n ? `<div class="workd">${esc(n)}</div>` : ""}${sub ? `<div class="client">${sub}</div>` : ""}
-          <div class="times"><span>${dayStr(doneTs(j))}</span><span>${j.paid ? "оплачено" : "не оплачено"}</span></div></div>`;
+          ${stateHtml(j)}</div>`;
       }).join("");
   }
   function closeReport(){ $("report").classList.remove("open"); }
@@ -738,8 +757,8 @@
     const l = selJobs(), np = noPrice(l);
     return l.map((j, i) => {
       const w = jobWorks(j).concat(jobNote(j) || []).join(", ");
-      return `${i+1}. ${dayStr(doneTs(j))} ${j.car}${j.plate ? ` (${j.plate})` : ""}${w ? `: ${w}` : ""} — ${typeof j.price === "number" ? money(j.price) : "без ціни"}`;
-    }).join("\n") + `\n\nРазом: ${money(sumOf(l))} (${cntText(l.length)}${np ? `, без ціни: ${np}` : ""})`;
+      return `${i+1}. ${dayStr(doneTs(j))} ${j.car}${j.plate ? ` (${j.plate})` : ""}${w ? `: ${w}` : ""} — ${typeof j.price === "number" ? money(j.price) : "без ціни"}, ${j.paid ? "оплачено" : "не оплачено"}, ${j.status === "issued" ? "видано" : "не видано"}`;
+    }).join("\n") + `\n\nРазом: ${money(sumOf(l))} (${cntText(l.length)}${np ? `, без ціни: ${np}` : ""})\nОплачено: ${money(sumOf(l.filter(j => j.paid)))}\nНе оплачено: ${money(sumOf(l.filter(j => !j.paid)))}`;
   }
   function copyOld(t){
     const a = document.createElement("textarea");
@@ -790,6 +809,9 @@
 
     const c = counts();
     $("sWork").textContent = c.work;
+    $("sWait").textContent = c.done;
+    $("sDebtT").textContent = "не оплачено" + (c.unpaid ? ` · ${c.unpaid} авто` : "");
+    for (const b of document.querySelectorAll("button.stat")){ b.classList.toggle("on", !selMode && filter === b.dataset.f); b.disabled = selMode; }
     let debt = 0, month = 0;
     const now = new Date(), m0 = new Date(now.getFullYear(), now.getMonth(), 1).getTime();
     for (const j of jobs){
@@ -803,7 +825,7 @@
 
     if (selMode) return renderSelect();
 
-    const tabs = [["all","Усі"],["work","В роботі"],["done","Готові"],["issued","Видані"],["unpaid","Не оплачені"]];
+    const tabs = [["all","Усі"],["work","В роботі"],["done","Не видані"],["issued","Видані"],["unpaid","Не оплачені"]];
     $("tabs").innerHTML = tabs.map(([k,t]) =>
       `<button class="tab${filter===k?" on":""}" data-f="${k}">${t}<i>${c[k]||0}</i></button>`).join("");
 
@@ -817,23 +839,33 @@
         : '<div class="empty"><b>Поки порожньо</b>Натисніть «＋ Нове авто», щоб додати першу машину.</div>';
       return;
     }
-    $("list").innerHTML = list.map(cardHtml).join("");
+    if (filter !== "all"){ $("list").innerHTML = list.map(cardHtml).join(""); return; }
+    const groups = [
+      ["В роботі", j => j.status === "work"],
+      ["Готові, чекають видачі", j => j.status === "done"],
+      ["Видані, але не оплачені", j => j.status === "issued" && !j.paid],
+      ["Закриті: видані й оплачені", j => j.status === "issued" && j.paid]
+    ];
+    $("list").innerHTML = groups.map(([t, f]) => {
+      const g = list.filter(f);
+      return g.length ? `<div class="sec">${t}<span>${g.length}</span></div>` + g.map(cardHtml).join("") : "";
+    }).join("");
+  }
+  function stateHtml(j){
+    const cell = (cls, t, ts) => `<div class="st ${cls}">${t}${ts ? `<small>${esc(when(ts))}</small>` : ""}</div>`;
+    return `<div class="st3">` +
+      (j.status === "work" ? cell("now", "В роботі") : cell("yes", "✓ Зроблено", j.doneAt)) +
+      (j.status === "issued" ? cell("yes", "✓ Видано", j.issuedAt) : cell(j.status === "done" ? "wait" : "off", "Не видано")) +
+      (j.paid ? cell("yes", "✓ Оплачено", j.paidAt) : cell("debt", "Не оплачено")) + `</div>`;
   }
   function priceHtml(j){ return typeof j.price === "number" ? `<div class="price">${money(j.price)}</div>` : `<div class="price none">без ціни</div>`; }
   function cardHtml(j){
     const price = priceHtml(j);
-    const times = [`прийнято ${when(j.createdAt)}`];
-    if (j.doneAt) times.push(`зроблено ${when(j.doneAt)}`);
-    if (j.issuedAt) times.push(`видано ${when(j.issuedAt)}`);
-    if (j.paid && j.paidAt) times.push(`оплачено ${when(j.paidAt)}`);
-    let stBtn;
-    if (j.status === "work") stBtn = `<button class="btn go-done" data-a="done" data-id="${esc(j.id)}">✓ Зроблено</button>`;
-    else if (j.status === "done") stBtn = `<button class="btn go-issue" data-a="issue" data-id="${esc(j.id)}">Видати авто</button>`;
-    else stBtn = `<button class="btn status-flat" data-a="edit" data-id="${esc(j.id)}">Видано</button>`;
-    const payBtn = j.paid
-      ? `<button class="btn paid" data-a="pay" data-id="${esc(j.id)}">₴ Оплачено</button>`
-      : `<button class="btn unpaid" data-a="pay" data-id="${esc(j.id)}">Не оплачено</button>`;
-    const acts = readOnly ? "" : `<div class="acts">${stBtn}${payBtn}<button class="btn edit" data-a="edit" data-id="${esc(j.id)}" aria-label="Редагувати">✎</button></div>`;
+    const btns = [];
+    if (j.status === "work") btns.push(`<button class="btn act" data-a="done" data-id="${esc(j.id)}">Готово</button>`);
+    if (j.status === "done") btns.push(`<button class="btn act" data-a="issue" data-id="${esc(j.id)}">Видати авто</button>`);
+    if (!j.paid) btns.push(`<button class="btn act" data-a="pay" data-id="${esc(j.id)}">Гроші отримав</button>`);
+    const acts = readOnly ? "" : `<div class="acts">${btns.join("")}<button class="btn edit${btns.length ? "" : " wide1"}" data-a="edit" data-id="${esc(j.id)}" aria-label="Редагувати">${btns.length ? "✎" : "✎ Змінити"}</button></div>`;
     const sub = [j.plate, j.client].filter(Boolean).map(esc).join(" · ");
     const works = jobWorks(j), note = jobNote(j);
     const ph = PHOTOS && Array.isArray(j.photos) ? j.photos : [];
@@ -846,7 +878,8 @@
       ${note ? `<div class="workd">${esc(note)}</div>` : ""}
       ${sub ? `<div class="client">${sub}</div>` : ""}
       ${phHtml}
-      <div class="times">${times.map(t=>`<span>${esc(t)}</span>`).join("")}</div>
+      ${stateHtml(j)}
+      <div class="times"><span>прийнято ${esc(when(j.createdAt))}</span></div>
       ${acts}
     </div>`;
   }
@@ -865,6 +898,10 @@
     }
     const b = e.target.closest("[data-f]"); if(!b) return;
     filter = b.dataset.f; render();
+  });
+  document.querySelector(".stats").addEventListener("click", e => {
+    const b = e.target.closest("[data-f]"); if (!b || selMode) return;
+    filter = filter === b.dataset.f ? "all" : b.dataset.f; render();
   });
   $("q").addEventListener("input", e => { query = e.target.value.trim().toLowerCase(); render(); });
 
