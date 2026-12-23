@@ -148,6 +148,30 @@
   .lbtn small{color:var(--muted);font-weight:400}
   .wide{width:100%;margin-top:10px;background:var(--panel);border:1px dashed var(--line);border-radius:11px;padding:13px;color:var(--muted)}
 
+  /* звіт */
+  .repbtn{display:block;width:100%;background:var(--panel);border:1px solid var(--line);border-radius:12px;
+    padding:12px;margin-bottom:10px;font-weight:600;font-size:15px}
+  .card.pick1{cursor:pointer;display:flex;gap:12px;align-items:flex-start;padding-bottom:12px;user-select:none}
+  .card.pick1>div:last-child{flex:1;min-width:0}
+  .card.pick1.on{background:#2b2718;border-left-color:var(--accent)}
+  .ck{flex:0 0 28px;height:28px;border-radius:8px;border:2px solid var(--muted);display:flex;align-items:center;
+    justify-content:center;font-weight:800;font-size:17px;color:transparent}
+  .on>.ck{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+  .selbar{position:fixed;left:0;right:0;bottom:0;z-index:6;background:var(--panel);border-top:1px solid var(--line);padding:12px}
+  .selbar>div{max-width:640px;margin:0 auto;display:flex;align-items:center;gap:10px}
+  .selsum{flex:1;min-width:0;font-size:13px;color:var(--muted)}
+  .selsum b{display:block;color:var(--text);font-size:20px;font-variant-numeric:tabular-nums}
+  .selbar .primary{flex:0 0 auto;padding:14px 18px}
+  .selbar .primary:disabled{opacity:.4}
+  .report{position:fixed;inset:0;z-index:15;background:var(--bg);display:none;flex-direction:column}
+  .report.open{display:flex}
+  .rep-total{background:var(--panel);border-radius:var(--r);padding:14px;margin-bottom:12px}
+  .rep-total b{display:block;font-size:32px;line-height:1.2;font-variant-numeric:tabular-nums}
+  .rep-total span{color:var(--muted);font-size:14px}
+  .rep-split{display:flex;flex-wrap:wrap;gap:4px 18px;margin-top:8px;font-size:14.5px;font-weight:600}
+  .rep-row{border-bottom:1px solid var(--line);padding:12px 2px}
+  .rep-foot{max-width:640px;width:100%;margin:0 auto;padding:10px 12px 14px;display:flex}
+
   /* photos */
   .ph-row{display:flex;gap:6px;margin-top:8px}
   .ph-row button{padding:0;border-radius:9px;overflow:hidden;flex:0 0 auto;width:60px;height:60px;background:var(--panel2);position:relative}
@@ -197,11 +221,18 @@
 
   <div id="notes"></div>
   <input class="search" id="q" type="search" placeholder="Пошук: авто, номер, робота, клієнт…" autocomplete="off">
+  <button type="button" class="repbtn" id="repStart">Σ Вибрати авто і порахувати суму</button>
   <div class="tabs" id="tabs"></div>
   <div class="list" id="list"><div class="spin"></div><div class="empty">Завантаження…</div></div>
 </div>
 
 <button class="fab" id="fab">＋ Нове авто</button>
+
+<div class="selbar" id="selbar" hidden><div>
+  <button type="button" class="secondary" id="selCancel" aria-label="Скасувати вибір">✕</button>
+  <div class="selsum"><b id="selSum">0 ₴</b><span id="selCnt"></span></div>
+  <button type="button" class="primary" id="selShow">Показати</button>
+</div></div>
 
 <div class="shade" id="shade"></div>
 <div class="sheet" id="sheet"><div class="sheet-in">
@@ -286,6 +317,15 @@
   <div class="pk-body" id="pkBody"></div>
 </div>
 
+<div class="report" id="report">
+  <div class="pk-top"><div class="pk-head" style="margin-bottom:0">
+    <button type="button" id="repBack" aria-label="Назад">←</button>
+    <b>Зроблені роботи</b>
+  </div></div>
+  <div class="pk-body" id="repBody"></div>
+  <div class="rep-foot"><button type="button" class="primary" id="repCopy">Скопіювати текстом</button></div>
+</div>
+
 <div class="viewer" id="viewer">
   <img id="vImg" alt="">
   <button type="button" class="vbtn vprev" id="vPrev" aria-label="Попереднє">‹</button>
@@ -365,6 +405,7 @@
   let formCar = null;            // {make, model}
   let formWorks = [];            // selected work presets
   let presetEdit = false;
+  let selMode = false;
   let formId = null, formPhotos = [], origPhotos = [];
 
   // ---------- helpers ----------
@@ -593,6 +634,8 @@
     if ($("picker").classList.contains("open")) { closePicker(); return true; }
     if ($("bkSheet").classList.contains("open")) { closeBk(); return true; }
     if ($("sheet").classList.contains("open")) { closeSheet(); return true; }
+    if ($("report").classList.contains("open")) { closeReport(); return true; }
+    if (selMode) { endSelect(); return true; }
     return false;
   };
   function startDb(){
@@ -637,6 +680,90 @@
     if (db) startDb(); else startLocal();
   })();
 
+  // ---------- вибір зроблених авто і звіт ----------
+  const selected = new Set();
+  const isDone = j => j.status === "done" || j.status === "issued";
+  const doneTs = j => j.doneAt || j.issuedAt || j.createdAt || 0;
+  const selJobs = () => jobs.filter(j => isDone(j) && selected.has(j.id)).sort((a,b) => doneTs(a) - doneTs(b));
+  const sumOf = l => l.reduce((s,j) => s + (typeof j.price === "number" ? j.price : 0), 0);
+  const noPrice = l => l.filter(j => typeof j.price !== "number").length;
+  const dayStr = ts => { const d = new Date(ts); return `${pad(d.getDate())}.${pad(d.getMonth()+1)}.${d.getFullYear()}`; };
+  function plural(n, one, few, many){
+    const a = n % 10, b = n % 100;
+    return n + " " + (a === 1 && b !== 11 ? one : a >= 2 && a <= 4 && (b < 12 || b > 14) ? few : many);
+  }
+  const cntText = n => plural(n, "запис", "записи", "записів");
+  const QUICK = [["today","Сьогодні"],["week","7 днів"],["month","Цей місяць"],["unpaid","Не оплачені"],["all","Усі"]];
+  function quickJobs(k){
+    const n = new Date(), day0 = new Date(n.getFullYear(), n.getMonth(), n.getDate()).getTime();
+    const from = k === "today" ? day0 : k === "week" ? new Date(n.getFullYear(), n.getMonth(), n.getDate() - 6).getTime()
+      : k === "month" ? new Date(n.getFullYear(), n.getMonth(), 1).getTime() : 0;
+    return jobs.filter(j => isDone(j) && doneTs(j) >= from && (k !== "unpaid" || !j.paid) && matchesQuery(j));
+  }
+  function startSelect(){ selMode = true; selected.clear(); render(); window.scrollTo(0, 0); }
+  function endSelect(){ selMode = false; selected.clear(); render(); }
+  function renderSelect(){
+    const sel = selJobs(), np = noPrice(sel);
+    $("selSum").textContent = money(sumOf(sel));
+    $("selCnt").textContent = sel.length ? "Вибрано: " + cntText(sel.length) + (np ? `, без ціни: ${np}` : "") : "Нічого не вибрано";
+    $("selShow").disabled = !sel.length;
+    $("tabs").innerHTML = QUICK.map(([k,t]) => `<button class="tab" data-quick="${k}">${t}</button>`).join("")
+      + (sel.length ? `<button class="tab" data-quick="none">Зняти вибір</button>` : "");
+    const list = jobs.filter(j => isDone(j) && matchesQuery(j)).sort((a,b) => doneTs(b) - doneTs(a));
+    $("list").innerHTML = list.length ? list.map(j => {
+      const on = selected.has(j.id), sub = [j.plate, j.client].filter(Boolean).map(esc).join(" · ");
+      const w = jobWorks(j).concat(jobNote(j) || []).join(", ");
+      return `<div class="card pick1${on ? " on" : ""}" role="checkbox" aria-checked="${on}" tabindex="0" data-sel="${esc(j.id)}"><div class="ck">✓</div><div>
+        <div class="row1"><div class="car">${esc(j.car)}</div>${priceHtml(j)}</div>
+        ${w ? `<div class="workd">${esc(w)}</div>` : ""}${sub ? `<div class="client">${sub}</div>` : ""}
+        <div class="times"><span>зроблено ${esc(when(doneTs(j)))}</span><span>${j.paid ? "оплачено" : "не оплачено"}</span></div>
+      </div></div>`;
+    }).join("") : `<div class="empty">${query ? "Нічого не знайдено" : "Ще немає зроблених авто"}</div>`;
+  }
+  function renderReport(){
+    const l = selJobs(), np = noPrice(l), paid = sumOf(l.filter(j => j.paid)), total = sumOf(l);
+    $("repBody").innerHTML = `<div class="rep-total"><span>Загальна сума</span><b>${money(total)}</b>
+      <span>${cntText(l.length)}${np ? `, без ціни: ${np} (у суму не входять)` : ""}</span>
+      <div class="rep-split"><span style="color:var(--paid)">Оплачено ${money(paid)}</span><span style="color:var(--unpaid)">Не оплачено ${money(total - paid)}</span></div></div>` +
+      l.map(j => {
+        const w = jobWorks(j), n = jobNote(j), sub = [j.plate, j.client].filter(Boolean).map(esc).join(" · ");
+        return `<div class="rep-row"><div class="row1"><div class="car">${esc(j.car)}</div>${priceHtml(j)}</div>
+          ${w.length ? `<div class="wtags">${w.map(x => `<span class="wtag">${esc(x)}</span>`).join("")}</div>` : ""}
+          ${n ? `<div class="workd">${esc(n)}</div>` : ""}${sub ? `<div class="client">${sub}</div>` : ""}
+          <div class="times"><span>${dayStr(doneTs(j))}</span><span>${j.paid ? "оплачено" : "не оплачено"}</span></div></div>`;
+      }).join("");
+  }
+  function closeReport(){ $("report").classList.remove("open"); }
+  function reportText(){
+    const l = selJobs(), np = noPrice(l);
+    return l.map((j, i) => {
+      const w = jobWorks(j).concat(jobNote(j) || []).join(", ");
+      return `${i+1}. ${dayStr(doneTs(j))} ${j.car}${j.plate ? ` (${j.plate})` : ""}${w ? `: ${w}` : ""} — ${typeof j.price === "number" ? money(j.price) : "без ціни"}`;
+    }).join("\n") + `\n\nРазом: ${money(sumOf(l))} (${cntText(l.length)}${np ? `, без ціни: ${np}` : ""})`;
+  }
+  function copyOld(t){
+    const a = document.createElement("textarea");
+    a.value = t; a.style.cssText = "position:fixed;top:0;opacity:0"; document.body.appendChild(a);
+    a.select(); let ok = false; try { ok = document.execCommand("copy"); } catch(e){}
+    a.remove(); return ok;
+  }
+  $("repStart").addEventListener("click", startSelect);
+  $("selCancel").addEventListener("click", endSelect);
+  $("selShow").addEventListener("click", () => { renderReport(); $("report").classList.add("open"); $("repBody").scrollTop = 0; });
+  $("repBack").addEventListener("click", closeReport);
+  $("repCopy").addEventListener("click", async () => {
+    const t = reportText(); let ok = false;
+    try { await navigator.clipboard.writeText(t); ok = true; } catch(e){ ok = copyOld(t); }
+    toast(ok ? "Скопійовано, можна вставити в повідомлення" : "Не вдалося скопіювати");
+  });
+  function toggleSel(e){
+    const c = e.target.closest("[data-sel]"); if (!c) return;
+    const id = c.dataset.sel;
+    if (!selected.delete(id)) selected.add(id);
+    render();
+  }
+  $("list").addEventListener("click", toggleSel);
+
   // ---------- render list ----------
   function counts(){
     const c = {all:jobs.length, work:0, done:0, issued:0, unpaid:0};
@@ -646,6 +773,9 @@
   function matches(j){
     if (filter === "unpaid" && j.paid) return false;
     if (["work","done","issued"].includes(filter) && j.status !== filter) return false;
+    return matchesQuery(j);
+  }
+  function matchesQuery(j){
     if (query){
       const hay = [j.car, j.plate, jobWorks(j).join(" "), jobNote(j), j.client].join(" ").toLowerCase();
       return query.split(/\s+/).every(w => hay.includes(w));
@@ -654,7 +784,9 @@
   }
   function render(){
     $("mode").textContent = ANDROID ? "" : mode === "local" ? "локально" : (readOnly ? "лише перегляд" : "");
-    $("fab").style.display = readOnly ? "none" : "";
+    $("fab").style.display = readOnly || selMode ? "none" : "";
+    $("selbar").hidden = !selMode;
+    $("repStart").hidden = selMode;
 
     const c = counts();
     $("sWork").textContent = c.work;
@@ -668,6 +800,8 @@
     }
     $("sDebt").textContent = money(debt);
     $("sMonth").textContent = money(month);
+
+    if (selMode) return renderSelect();
 
     const tabs = [["all","Усі"],["work","В роботі"],["done","Готові"],["issued","Видані"],["unpaid","Не оплачені"]];
     $("tabs").innerHTML = tabs.map(([k,t]) =>
@@ -685,8 +819,9 @@
     }
     $("list").innerHTML = list.map(cardHtml).join("");
   }
+  function priceHtml(j){ return typeof j.price === "number" ? `<div class="price">${money(j.price)}</div>` : `<div class="price none">без ціни</div>`; }
   function cardHtml(j){
-    const price = typeof j.price === "number" ? `<div class="price">${money(j.price)}</div>` : `<div class="price none">без ціни</div>`;
+    const price = priceHtml(j);
     const times = [`прийнято ${when(j.createdAt)}`];
     if (j.doneAt) times.push(`зроблено ${when(j.doneAt)}`);
     if (j.issuedAt) times.push(`видано ${when(j.issuedAt)}`);
@@ -718,6 +853,16 @@
 
   // ---------- list actions ----------
   $("tabs").addEventListener("click", e => {
+    const k = e.target.closest("[data-quick]");
+    if (k){
+      selected.clear();
+      if (k.dataset.quick !== "none"){
+        const l = quickJobs(k.dataset.quick);
+        l.forEach(j => selected.add(j.id));
+        if (!l.length) toast("Таких авто немає");
+      }
+      return render();
+    }
     const b = e.target.closest("[data-f]"); if(!b) return;
     filter = b.dataset.f; render();
   });
